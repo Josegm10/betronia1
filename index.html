@@ -835,6 +835,11 @@ label.chk>span{flex:1;line-height:1.45}
 /* indicador de carga */
 #cargando{position:fixed;top:calc(8px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:60;background:#ffd23f;color:#2a0b14;font-weight:900;font-size:12px;border-radius:20px;padding:7px 16px;box-shadow:0 6px 18px #0008;pointer-events:none}
 #cargando.hidden{display:none}
+/* invitar y explicaciones del admin */
+.via{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}.via p{margin:4px 0 8px}
+.explica{background:#3a2606;border:2px solid #ffd23f;border-radius:14px;padding:10px 12px;margin:8px 0 12px;text-align:left}
+.explica b{display:block;color:#ffd23f;font-size:12px;text-transform:uppercase;letter-spacing:.06em;font-weight:900}
+.explica p{margin:4px 0 0;font-size:13px;line-height:1.45;color:#fff4d6}.explica strong{color:#ffd23f}
 
 #intro{position:fixed;inset:0;z-index:10000;overflow:hidden;cursor:pointer;
   background:radial-gradient(120% 70% at 50% 45%,#6a1730 0%,#2a0b14 55%,#12040a 100%);animation:intro-out .45s ease-in 3.05s forwards}
@@ -1085,6 +1090,31 @@ label.chk>span{flex:1;line-height:1.45}
 
     <section id="sec-team" class="section">
       <div class="card"><h2>Mi equipo</h2><div id="team-info"></div></div>
+      <div class="card admin-only" id="invitar-card">
+        <h2>📣 Invitar gente</h2>
+        <p class="muted">Dos formas de entrar en vuestro equipo. Las dos hacen lo mismo: usad la que os venga mejor.</p>
+        <div class="via">
+          <b>🔗 Con enlace</b>
+          <p class="muted">Para WhatsApp o la historia de Instagram (adhesivo «Enlace»). Se abre y ya está.</p>
+          <button type="button" class="btn" onclick="showTeamLink()">VER ENLACE</button>
+          <div id="link-box" class="hidden">
+            <div id="link-text" class="notice" style="word-break:break-all;user-select:all"></div>
+            <div class="grid2"><button type="button" class="btn" onclick="copyTeamLink()">Copiar</button><button type="button" class="btn secondary" onclick="shareTeamLink()">Compartir</button></div>
+            <button type="button" class="linklike" onclick="resetTeamLink(true)">Cambiar enlace (el anterior deja de funcionar)</button>
+            <button type="button" class="linklike" onclick="resetTeamLink(false)">Desactivar enlace</button>
+          </div>
+        </div>
+        <div class="via">
+          <b>🔑 Con código</b>
+          <p class="muted">Para decirlo en persona. Se escribe en «Unirme con código». Solo lo ven los admins.</p>
+          <button type="button" class="btn secondary" onclick="showTeamCode()">VER CÓDIGO</button>
+          <div id="code-box" class="hidden">
+            <div id="code-text" class="codigo"></div>
+            <div class="grid2"><button type="button" class="btn" onclick="copyTeamCode()">Copiar</button><button type="button" class="btn secondary" onclick="hideTeamCode()">Ocultar</button></div>
+            <button type="button" class="linklike" onclick="resetTeamCode()">Cambiar código (el anterior deja de funcionar)</button>
+          </div>
+        </div>
+      </div>
       <div class="card admin-only">
         <h2>Campos donde jugáis</h2>
         <div id="field-list"></div>
@@ -1128,27 +1158,6 @@ label.chk>span{flex:1;line-height:1.45}
         </div>
         <div id="members-list"></div>
       </div>
-      <div class="card admin-only">
-        <h2>Enlace del equipo</h2>
-        <p class="muted">Súbelo a tu historia de Instagram con el adhesivo «Enlace». Quien lo abra entra en tu equipo.</p>
-        <button class="btn" onclick="showTeamLink()">VER ENLACE</button>
-        <div id="link-box" class="hidden">
-          <div id="link-text" class="notice" style="word-break:break-all;user-select:all"></div>
-          <div class="grid2"><button class="btn" onclick="copyTeamLink()">Copiar</button><button class="btn secondary" onclick="shareTeamLink()">Compartir</button></div>
-          <button class="linklike" onclick="resetTeamLink(true)">Cambiar enlace (el anterior deja de funcionar)</button>
-          <button class="linklike" onclick="resetTeamLink(false)">Desactivar enlace</button>
-        </div>
-      </div>
-      <div class="card admin-only">
-        <h2>Código del equipo</h2>
-        <p class="muted">Privado: solo lo ven los admins. Quien lo escriba en «Unirme con código» entra en tu equipo.</p>
-        <button type="button" class="btn" onclick="showTeamCode()">VER CÓDIGO</button>
-        <div id="code-box" class="hidden">
-          <div id="code-text" class="codigo"></div>
-          <div class="grid2"><button type="button" class="btn" onclick="copyTeamCode()">Copiar</button><button type="button" class="btn secondary" onclick="hideTeamCode()">Ocultar</button></div>
-          <button type="button" class="linklike" onclick="resetTeamCode()">Cambiar código (el anterior deja de funcionar)</button>
-        </div>
-      </div>
       <button class="btn ghost" onclick="backToTeams()">CAMBIAR DE EQUIPO</button>
       <button class="linklike" onclick="leaveTeam()">Salir de este equipo</button>
     </section>
@@ -1182,15 +1191,15 @@ label.chk>span{flex:1;line-height:1.45}
     <section id="sec-admin" class="section admin-only">
       <div class="card">
         <h2>Panel admin</h2>
-        <div class="muted">Gestiona plantilla, jornadas, resultados y MVP.</div>
+        <div class="explica"><b>💡 ¿Qué hace?</b><p>Aquí lleváis las jornadas. Cada semana: <strong>crear jornada</strong> → las apuestas se cierran solas → <strong>validar el resultado</strong> → <strong>votar el MVP</strong>. Para invitar gente, id a Equipo.</p></div>
       </div>
       <div class="card">
-        <h2>1. Plantilla</h2><div id="admin-player-rows"></div>
+        <h2>1. Plantilla</h2><div class="explica"><b>💡 ¿Qué hace?</b><p>Añade jugadores a vuestro equipo. Su posición y nivel sirven para calcular las cuotas. Para cambiar o quitar uno que ya existe, id a Equipo → Plantilla.</p></div><div id="admin-player-rows"></div>
         <button class="btn secondary" onclick="addAdminPlayerRow()">+ AÑADIR JUGADOR</button>
         <button class="btn" style="margin-top:8px" onclick="saveAdminPlayers()">GUARDAR PLANTILLA</button>
       </div>
       <div class="card">
-        <h2>2. Crear jornada</h2>
+        <h2>2. Crear jornada</h2><div class="explica"><b>💡 ¿Qué hace?</b><p>Prepara el próximo partido y genera las cuotas. Poned el rival, lo fuerte que es, la hora de cierre (antes de que empiece) y quién va convocado.</p></div>
         <div class="row"><div><label>Nombre</label><input id="round-name" placeholder="Jornada 1"></div><div><label>Rival</label><input id="round-opponent" placeholder="Rival"></div></div>
         <label>Cierre de apuestas</label><input id="round-close" type="datetime-local">
         <label>El rival es…</label>
@@ -1199,7 +1208,7 @@ label.chk>span{flex:1;line-height:1.45}
         <button class="btn" style="margin-top:10px" onclick="createRound()">GENERAR CUOTAS</button>
       </div>
       <div id="admin-round-card" class="card hidden">
-        <h2>3. Control de jornada</h2>
+        <h2>3. Control de jornada</h2><div class="explica"><b>💡 ¿Qué hace?</b><p>Las apuestas se cierran solas a la hora indicada. Aquí podéis cambiar esa hora o cerrarlas ya, mientras sigan abiertas.</p></div>
         <div id="admin-round-control-empty" class="notice">No hay una jornada activa.</div>
         <div id="admin-round-control" class="hidden">
           <div id="admin-current-round-summary" class="notice"></div>
@@ -1214,9 +1223,7 @@ label.chk>span{flex:1;line-height:1.45}
 
       <div id="admin-odds-card" class="card hidden">
         <h2>4. Gestionar cuotas</h2>
-        <div class="muted" style="margin-bottom:10px">
-          Puedes ajustar las cuotas antes de que exista la primera apuesta. En mercados Sí/No la cuota contraria se recalcula automáticamente.
-        </div>
+        <div class="explica"><b>💡 ¿Qué hace?</b><p>Las cuotas ya salen calculadas: <strong>no hace falta tocarlas</strong>. Si queréis corregir alguna, hacedlo antes de la primera apuesta. En los mercados Sí/No, la contraria se recalcula sola.</p></div>
         <div id="admin-odds-empty" class="notice">Crea o carga una jornada para gestionar sus cuotas.</div>
         <div id="admin-odds-panel" class="hidden">
           <div id="admin-odds"></div>
@@ -1225,7 +1232,7 @@ label.chk>span{flex:1;line-height:1.45}
       </div>
 
       <div id="admin-result-card" class="card hidden">
-        <h2>5. Resultado y estadísticas</h2>
+        <h2>5. Resultado y estadísticas</h2><div class="explica"><b>💡 ¿Qué hace?</b><p>Se usa después del partido. Poned el marcador y los datos de los jugadores y pulsad «Completar y liquidar»: se reparten los puntos. <strong>Solo se puede hacer una vez</strong>, así que revisadlo antes.</p></div>
         <div id="admin-result-empty" class="notice">Crea o carga una jornada para introducir el resultado.</div>
         <div id="admin-result-form" class="hidden">
           <div class="grid2 par-res"><div><label for="gf">Goles · <b class="n-propio">Vuestro equipo</b></label><input id="gf" type="number" min="0" value="0"></div><div><label for="ga">Goles · <b class="n-rival">Rival</b></label><input id="ga" type="number" min="0" value="0"></div></div>
@@ -1243,7 +1250,7 @@ label.chk>span{flex:1;line-height:1.45}
       </div>
       <div class="card">
         <h2>6. MVP del partido</h2>
-        <div class="muted">Desmarca a los jugadores que no jugaron (no se les podrá votar), marca quién vota y abre la votación. Se vota desde Inicio.</div>
+        <div class="explica"><b>💡 ¿Qué hace?</b><p>Elige al mejor del partido. Desmarcad a quien no jugó (no se le podrá votar), marcad quién puede votar y pulsad «Abrir votación»; se vota desde Inicio. Al cerrarla sale el ganador.</p></div>
         <b class="vot-titulo">⚽ Jugaron</b>
         <div id="attendance-list"></div>
         <div id="voters-box" class="hidden">
