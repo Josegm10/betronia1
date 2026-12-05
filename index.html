@@ -1033,7 +1033,7 @@ label.chk>span{flex:1;line-height:1.45}
           <h3>Predice el MVP · +15 pts</h3>
           <select id="mvp-prediction"></select>
           <button class="btn secondary" style="margin-top:8px" onclick="saveMvpPrediction()">GUARDAR MVP</button>
-          <div class="notice">Misión: apuesta + resultado exacto → <b>+10 pts</b>.</div>
+          
         </div>
       </div>
       <div id="markets-anchor">
@@ -2062,7 +2062,7 @@ async function loadPast(){
   box.innerHTML=`<h2>📌 TU ÚLTIMA JORNADA · ${esc(last.name)}</h2>`
     +row('Apuesta',g.bet_won,g.bet_points)
     +row('Resultado exacto',g.exact_hit,g.exact_points)
-    +row('Misión',g.mission_completed,g.mission_points)
+    +(Number(g.mission_points)>0?row('Misión (jornada antigua)',g.mission_completed,g.mission_points):'')
     +row('Predicción de MVP',g.mvp_prediction_hit,g.mvp_prediction_points)
     +`<div class="line"><span>MVP del partido</span><b>${esc(mvpOf(last.id)||'Sin MVP')}</b></div>`
     +`<div class="line total"><span>Total de la jornada</span><b>+${Number(g.total_round_points)} pts</b></div>`;
