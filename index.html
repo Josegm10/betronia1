@@ -840,6 +840,15 @@ label.chk>span{flex:1;line-height:1.45}
 .explica{background:#3a2606;border:2px solid #ffd23f;border-radius:14px;padding:10px 12px;margin:8px 0 12px;text-align:left}
 .explica b{display:block;color:#ffd23f;font-size:12px;text-transform:uppercase;letter-spacing:.06em;font-weight:900}
 .explica p{margin:4px 0 0;font-size:13px;line-height:1.45;color:#fff4d6}.explica strong{color:#ffd23f}
+/* asistente de primeros pasos */
+#pasos-bar{position:fixed;z-index:30;left:50%;transform:translateX(-50%);bottom:calc(78px + env(safe-area-inset-bottom));width:min(740px,calc(100% - 20px));background:#3a2606;border:2px solid #ffd23f;border-radius:16px;padding:10px 12px 12px;box-shadow:0 10px 30px #000a}
+#pasos-bar.hidden{display:none}
+#pasos-bar .pasos-top{display:flex;justify-content:space-between;align-items:center;gap:10px}
+#pasos-bar b{color:#ffd23f;font-size:13px;text-transform:uppercase;letter-spacing:.05em}
+#pasos-bar .pasos-prog{height:5px;border-radius:5px;background:#0006;margin:8px 0}#pasos-bar .pasos-prog i{display:block;height:100%;border-radius:5px;background:#ffd23f;transition:width .3s}
+#pasos-bar p{margin:0 0 10px;font-size:12.5px;line-height:1.4;color:#fff4d6}
+#pasos-bar .btn{padding:9px 10px;font-size:13px}#pasos-bar .btn:disabled{opacity:.5}
+#plantilla-card,#jornada-card,#invitar-card{scroll-margin-top:14px}
 
 #intro{position:fixed;inset:0;z-index:10000;overflow:hidden;cursor:pointer;
   background:radial-gradient(120% 70% at 50% 45%,#6a1730 0%,#2a0b14 55%,#12040a 100%);animation:intro-out .45s ease-in 3.05s forwards}
@@ -906,6 +915,12 @@ label.chk>span{flex:1;line-height:1.45}
 })();
 </script>
 <div id="cargando" class="hidden" role="status">Cargando…</div>
+<div id="pasos-bar" class="hidden" role="region" aria-label="Primeros pasos">
+  <div class="pasos-top"><b id="pasos-titulo"></b><button type="button" class="linklike" onclick="cerrarPasos()">Cerrar</button></div>
+  <div class="pasos-prog"><i id="pasos-prog"></i></div>
+  <p id="pasos-texto"></p>
+  <div class="grid2"><button type="button" id="pasos-sec" class="btn secondary" onclick="pasosSaltar()">Saltar paso</button><button type="button" id="pasos-ok" class="btn" onclick="pasosSiguiente()">Siguiente</button></div>
+</div>
 <script src="supabase-2.119.2.js"></script>
 <div id="recovery" class="hidden">
   <div class="card"><h2>Nueva contraseña</h2><input id="new-password" type="password" placeholder="Mínimo 6 caracteres" autocomplete="new-password">
@@ -1191,14 +1206,15 @@ label.chk>span{flex:1;line-height:1.45}
     <section id="sec-admin" class="section admin-only">
       <div class="card">
         <h2>Panel admin</h2>
+        <button type="button" class="btn secondary" onclick="startPasos()">🧭 VER PASOS</button>
         <div class="explica"><b>💡 ¿Qué hace?</b><p>Aquí lleváis las jornadas. Cada semana: <strong>crear jornada</strong> → las apuestas se cierran solas → <strong>validar el resultado</strong> → <strong>votar el MVP</strong>. Para invitar gente, id a Equipo.</p></div>
       </div>
-      <div class="card">
+      <div class="card" id="plantilla-card">
         <h2>1. Plantilla</h2><div class="explica"><b>💡 ¿Qué hace?</b><p>Añade jugadores a vuestro equipo. Su posición y nivel sirven para calcular las cuotas. Para cambiar o quitar uno que ya existe, id a Equipo → Plantilla.</p></div><div id="admin-player-rows"></div>
         <button class="btn secondary" onclick="addAdminPlayerRow()">+ AÑADIR JUGADOR</button>
         <button class="btn" style="margin-top:8px" onclick="saveAdminPlayers()">GUARDAR PLANTILLA</button>
       </div>
-      <div class="card">
+      <div class="card" id="jornada-card">
         <h2>2. Crear jornada</h2><div class="explica"><b>💡 ¿Qué hace?</b><p>Prepara el próximo partido y genera las cuotas. Poned el rival, lo fuerte que es, la hora de cierre (antes de que empiece) y quién va convocado.</p></div>
         <div class="row"><div><label>Nombre</label><input id="round-name" placeholder="Jornada 1"></div><div><label>Rival</label><input id="round-opponent" placeholder="Rival"></div></div>
         <label>Cierre de apuestas</label><input id="round-close" type="datetime-local">
@@ -1451,6 +1467,38 @@ async function loadTeams(){
   if(e2)return alert(e2.message);
   $('teams-list').innerHTML=(teams||[]).map(t=>{const type=t.football_type==='f5'?'Fútbol Sala':t.football_type==='f7'?'Fútbol 7':'Fútbol 11';return `<div class="team-item"><div><b>${esc(t.name)}</b><div class="muted">${type}</div></div><button class="btn small" data-id="${esc(t.id)}" data-type="${esc(t.football_type)}" data-name="${esc(t.name)}" onclick="openTeam(this.dataset.id,this.dataset.type,this.dataset.name)">ENTRAR</button></div>`}).join('');
 }
+let pasoActual=0;
+const minJugadores=()=>({f5:5,f7:7,f11:11}[currentTeamType]||7);
+function irAPaso(seccion,id){go(seccion);setTimeout(()=>$(id)?.scrollIntoView({behavior:'smooth',block:'start'}),350)}
+function pintarPasos(){
+  const b=$('pasos-bar');b.classList.toggle('hidden',!pasoActual);if(!pasoActual)return;
+  const min=minJugadores(),n=currentPlayers.length;
+  const T={
+    1:['Paso 1 de 2 · Plantilla',`Añade al menos ${min} jugadores con su posición y nivel (sirven para calcular las cuotas) y pulsa GUARDAR PLANTILLA. Ahora tenéis ${n}.`,50,n>=min?'Siguiente':'Faltan jugadores'],
+    2:['Paso 2 de 2 · Primera jornada','Poned el rival, lo fuerte que es, la hora de cierre (antes del partido) y marcad los convocados. Pulsad GENERAR CUOTAS. Al principio son una base general: mejoran con cada partido que registréis.',100,'Más tarde'],
+    3:['✅ ¡Todo listo!','La jornada está creada y las apuestas abiertas. Lo siguiente: invitar a vuestra gente con el enlace o el código del equipo.',100,'Invitar gente']
+  }[pasoActual];
+  $('pasos-titulo').textContent=T[0];$('pasos-texto').textContent=T[1];$('pasos-prog').style.width=T[2]+'%';
+  const ok=$('pasos-ok');ok.textContent=T[3];ok.disabled=pasoActual===1&&n<min;
+  $('pasos-sec').classList.toggle('hidden',pasoActual===3);$('pasos-sec').textContent=pasoActual===1?'Saltar paso':'Cerrar guía';
+}
+function startPasos(){
+  if(currentRole!=='admin')return;
+  pasoActual=currentPlayers.length>=minJugadores()?2:1;pintarPasos();
+  irAPaso('admin',pasoActual===1?'plantilla-card':'jornada-card');
+}
+function cerrarPasos(){pasoActual=0;$('pasos-bar').classList.add('hidden')}
+function pasosSaltar(){if(pasoActual===1){pasoActual=2;pintarPasos();irAPaso('admin','jornada-card')}else cerrarPasos()}
+function pasosSiguiente(){
+  if(pasoActual===1){pasoActual=2;pintarPasos();irAPaso('admin','jornada-card')}
+  else if(pasoActual===2)cerrarPasos();
+  else{cerrarPasos();irAPaso('team','invitar-card')}
+}
+// se avanza solo cuando se completa lo que pide cada paso
+function pasosAvanzar(hecho){
+  if(hecho==='plantilla'&&pasoActual===1){pasoActual=currentPlayers.length>=minJugadores()?2:1;pintarPasos();if(pasoActual===2)irAPaso('admin','jornada-card')}
+  else if(hecho==='jornada'&&pasoActual===2){pasoActual=3;pintarPasos()}
+}
 async function createTeam(){
   const name=val('team-name');
   if(!val('team-field')||!val('team-city'))return alert('Indica el campo donde jugáis y su ciudad.'); const slug=name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
@@ -1459,6 +1507,7 @@ async function createTeam(){
   const l=await sb.rpc('add_team_field',{p_team_id:data,p_name:val('team-field'),p_city:val('team-city')});
   if(l.error)alert('Equipo creado, pero no se guardó el campo: '+l.error.message);
   await loadTeams(); await openTeam(data,$('team-type').value,name);
+  startPasos();
 }
 async function joinTeam(){const {data,error}=await sb.rpc('join_team_by_code',{p_code:val('invite-code').replace(/[\s-]/g,'')});if(error)return alert(error.message);await loadTeams();const {data:t}=await sb.from('teams').select('*').eq('id',data).single();await openTeam(data,t.football_type,t.name)}
 async function backToTeams(){currentTeamId=null;currentRoundId=null;$('app-view').classList.add('hidden');$('team-picker').classList.remove('hidden');await loadTeams()}
@@ -1475,6 +1524,7 @@ async function openTeam(id,type,name){
   $('last-round').classList.add('hidden');$('claim-btn').classList.add('hidden');$('claim-note').textContent='';$('home-credits').textContent=0;$('results-list').innerHTML='';$('home-mvp').textContent='—';
   slipSelections=[];renderSlip();setRoundOpen(null);
   loadPush();
+  cerrarPasos();
   go('home');closeEditor();cargando(true);
   try{
     const campos=loadFields(),jugadores=loadPlayers(),inicio=loadHome();
@@ -2790,7 +2840,7 @@ async function saveAllAdminOdds(){
 }
 
 function addAdminPlayerRow(){const d=document.createElement('div');d.className='player-row';d.innerHTML=`<input class="ap-name wide" placeholder="Nombre"><select class="ap-pos"><option value="goalkeeper">Portero</option><option value="defender">Defensa</option><option value="midfielder" selected>Medio</option><option value="forward">Delantero</option></select><select class="ap-level"><option value="low">Bajo</option><option value="medium" selected>Medio</option><option value="high">Alto</option></select>`;$('admin-player-rows').appendChild(d)}
-async function saveAdminPlayers(){const players=[...document.querySelectorAll('#admin-player-rows .player-row')].map(r=>({name:r.querySelector('.ap-name').value.trim(),position:r.querySelector('.ap-pos').value,level:r.querySelector('.ap-level').value})).filter(x=>x.name);if(!players.length)return alert('Añade al menos un jugador.');const {error}=await sb.rpc('add_players_batch',{p_team_id:currentTeamId,p_players:players});if(error)return alert(error.message);$('admin-player-rows').innerHTML='';addAdminPlayerRow();await loadPlayers();await prefillRound();alert('Plantilla actualizada.')}
+async function saveAdminPlayers(){const players=[...document.querySelectorAll('#admin-player-rows .player-row')].map(r=>({name:r.querySelector('.ap-name').value.trim(),position:r.querySelector('.ap-pos').value,level:r.querySelector('.ap-level').value})).filter(x=>x.name);if(!players.length)return alert('Añade al menos un jugador.');const {error}=await sb.rpc('add_players_batch',{p_team_id:currentTeamId,p_players:players});if(error)return alert(error.message);$('admin-player-rows').innerHTML='';addAdminPlayerRow();await loadPlayers();await prefillRound();alert('Plantilla actualizada.');pasosAvanzar('plantilla')}
 function buildRoundPlayers(){$('round-players').innerHTML=currentPlayers.map(p=>`<div class="player-row round-player" data-id="${p.id}"><label class="wide" style="margin:0"><input class="rp-check" type="checkbox" checked style="width:auto;margin-right:8px">${esc(p.display_name)}</label><select class="rp-pos"><option value="goalkeeper" ${p.usual_position==='goalkeeper'?'selected':''}>Portero</option><option value="defender" ${p.usual_position==='defender'?'selected':''}>Defensa</option><option value="midfielder" ${p.usual_position==='midfielder'?'selected':''}>Medio</option><option value="forward" ${p.usual_position==='forward'?'selected':''}>Delantero</option></select><span class="pill">${levelName(p.initial_level)}</span></div>`).join('')}
 async function prefillRound(){
   const {data}=await sb.from('rounds').select('id,round_number,closes_at').eq('team_id',currentTeamId).order('round_number',{ascending:false}).limit(1);
@@ -2821,6 +2871,7 @@ async function createRound(){
   await Promise.all([loadHome(),loadCurrentRound()]);
   await prefillRound();
   arbitro('saque');
+  pasosAvanzar('jornada');
 }
 function stepper(cls,label){return `<div class="step-row s-${cls}"><span>${label}</span><span class="step"><button type="button" onclick="bump(this,-1)">−</button><input class="st-${cls}" type="number" inputmode="numeric" min="0" value="0"><button type="button" onclick="bump(this,1)">+</button></span></div>`}
 function bump(b,d){const i=b.parentElement.querySelector('input');i.value=Math.max(0,Number(i.value||0)+d)}
