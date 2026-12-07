@@ -1175,6 +1175,7 @@ label.chk>span{flex:1;line-height:1.45}
       </div>
       <button class="btn ghost" onclick="backToTeams()">CAMBIAR DE EQUIPO</button>
       <button class="linklike" onclick="leaveTeam()">Salir de este equipo</button>
+      <div class="admin-only" id="borrar-equipo-box"><button class="linklike" id="borrar-equipo-btn" style="color:#b3261e" onclick="borrarEquipo()">Borrar este equipo para siempre</button></div>
     </section>
 
     <section id="sec-social" class="section">
@@ -1831,6 +1832,19 @@ async function manageMember({id,action,name}){
   const {error}=await sb.rpc('admin_manage_member',{p_team_id:currentTeamId,p_user_id:id,p_action:action});
   if(error)return alert(error.message);
   await loadPlayers();await loadMembers();
+}
+async function borrarEquipo(){
+  const nombre=prompt(`Vas a borrar ${currentTeamName} para siempre: jugadores, jornadas, apuestas, puntos y fotos. No se puede deshacer.\n\nSolo puede hacerlo quien creó el equipo. Escribe el nombre del equipo para confirmar:`);
+  if(nombre===null)return;
+  const {data,error}=await sb.rpc('delete_team',{p_team_id:currentTeamId,p_name:nombre});
+  if(error)return alert(error.message);
+  const rutas=data||[];
+  if(rutas.length){
+    const f=await sb.storage.from('team-photos').remove(rutas);
+    if(f.error)alert('Equipo borrado, pero no se pudieron quitar algunas fotos: '+f.error.message);
+  }
+  alert('Equipo borrado.');
+  await backToTeams();
 }
 async function leaveTeam(){
   if(!confirm(`¿Salir de ${currentTeamName}?`))return;

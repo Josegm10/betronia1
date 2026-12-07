@@ -1,6 +1,6 @@
 // Betronia: primero la red (para no servir versiones viejas); la copia solo si no hay conexión.
-const CACHE='betronia-v2';
-const BASE=['./','manifest.webmanifest','icon-192.png','icon-512.png','apple-touch-icon.png'];
+const CACHE='betronia-v3';
+const BASE=['./','manifest.webmanifest','icon-192.png','icon-512.png','icon-maskable-512.png','apple-touch-icon.png'];
 const LIB='supabase-2.119.2.js';
 self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(CACHE).then(c=>Promise.allSettled([...BASE,LIB].map(u=>c.add(u)))))});
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(n=>n!==CACHE).map(n=>caches.delete(n)))).then(()=>self.clients.claim())));
