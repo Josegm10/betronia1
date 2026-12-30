@@ -1032,7 +1032,8 @@ label.chk>span{flex:1;line-height:1.45}
           <button class="btn secondary" onclick="saveExact()">GUARDAR RESULTADO</button>
           <h3>Predice el MVP · +15 pts</h3>
           <select id="mvp-prediction"></select>
-          <button class="btn secondary" style="margin-top:8px" onclick="saveMvpPrediction()">GUARDAR MVP</button>
+          <div id="mvp-own-note" class="muted hidden" style="margin-top:6px"></div>
+          <button id="save-mvp-prediction-btn" class="btn secondary" style="margin-top:8px" onclick="saveMvpPrediction()" disabled>GUARDAR MVP</button>
           
         </div>
       </div>
@@ -1054,6 +1055,7 @@ label.chk>span{flex:1;line-height:1.45}
         <div class="card">
           <h2>👤 Jugadores</h2>
           <div class="muted">Elige una categoría para ver solo los mercados que te interesan.</div>
+          <div id="own-markets-note" class="notice hidden"></div>
           <div id="markets-list"></div>
         </div>
 
@@ -1166,10 +1168,11 @@ label.chk>span{flex:1;line-height:1.45}
         <h2>Miembros</h2>
         <div id="ficha-box" class="notice hidden">
           <b>Vincular una cuenta con su ficha</b>
-          <p class="muted">Solo vosotros, como admin, podéis hacerlo.</p>
+          <p class="muted">Asigna a cada miembro su ficha real. Así no podrá hacer pronósticos sobre sí mismo. Los seguidores no necesitan ficha.</p>
+          <p id="link-round-note" class="muted"></p>
           <label for="link-member">Cuenta</label><select id="link-member" onchange="fillLinkPlayers()"></select>
           <label for="link-player">Ficha de jugador</label><select id="link-player"></select>
-          <button type="button" class="btn secondary" style="margin-top:8px" onclick="saveLink()">GUARDAR VÍNCULO</button>
+          <button id="save-link-btn" type="button" class="btn secondary" style="margin-top:8px" onclick="saveLink()">GUARDAR VÍNCULO</button>
         </div>
         <div id="members-list"></div>
       </div>
@@ -1311,6 +1314,33 @@ sb.auth.onAuthStateChange?.(event=>{if(event==='PASSWORD_RECOVERY')document.getE
 
 let currentTeamId=null,currentTeamType='f7',currentTeamName='',currentOpponentName='Rival',currentRole='follower',currentRoundId=null,currentRoundData=null,currentUsername='usuario';
 let currentPlayers=[],currentPlayerMarkets=[],currentTeamMarkets=[],slipSelections=[];
+// Los bloqueos los devuelve Supabase para la cuenta autenticada y la jornada.
+let selfExclusionRound=null,selfExclusionIds=new Set(),selfExclusionReady=false;
+function resetSelfExclusions(){
+  selfExclusionRound=null;selfExclusionIds=new Set();selfExclusionReady=false;
+  $('save-mvp-prediction-btn').disabled=true;
+  $('mvp-prediction').innerHTML='';
+  $('own-markets-note').classList.add('hidden');
+  $('mvp-own-note').classList.add('hidden');
+}
+function canPredictPlayer(id){
+  return !!currentRoundId&&selfExclusionReady&&selfExclusionRound===currentRoundId&&!selfExclusionIds.has(id);
+}
+async function loadSelfExclusions(roundId,teamId){
+  const {data,error}=await sb.rpc('betronia_my_self_excluded_players',{p_round_id:roundId});
+  if(roundId!==currentRoundId||teamId!==currentTeamId)return;
+  selfExclusionRound=roundId;
+  selfExclusionReady=!error&&Array.isArray(data);
+  selfExclusionIds=new Set(selfExclusionReady?data:[]);
+  if(!selfExclusionReady)console.warn('No se pudieron comprobar los pronósticos individuales.',error);
+}
+function linksLocked(){return currentRoundData?.status==='open'}
+function updateLinkControls(){
+  const locked=linksLocked();
+  $('link-member').disabled=locked;$('link-player').disabled=locked;$('save-link-btn').disabled=locked;
+  $('link-round-note').textContent=locked?'Cierra las apuestas de la jornada antes de modificar los vínculos.':'Vincula las cuentas antes de generar la próxima jornada.';
+  document.querySelectorAll('.unlink-ficha-btn').forEach(b=>b.disabled=locked);
+}
 
 const $=id=>document.getElementById(id);
 const val=id=>$(id).value.trim();
@@ -1511,13 +1541,19 @@ async function createTeam(){
   startPasos();
 }
 async function joinTeam(){const {data,error}=await sb.rpc('join_team_by_code',{p_code:val('invite-code').replace(/[\s-]/g,'')});if(error)return alert(error.message);await loadTeams();const {data:t}=await sb.from('teams').select('*').eq('id',data).single();await openTeam(data,t.football_type,t.name)}
-async function backToTeams(){currentTeamId=null;currentRoundId=null;$('app-view').classList.add('hidden');$('team-picker').classList.remove('hidden');await loadTeams()}
+async function backToTeams(){currentTeamId=null;currentRoundId=null;currentRoundData=null;resetSelfExclusions();$('app-view').classList.add('hidden');$('team-picker').classList.remove('hidden');await loadTeams()}
 
 async function openTeam(id,type,name){
   currentTeamId=id;currentTeamType=type;currentTeamName=name;
+  currentRoundId=null;currentRoundData=null;currentPlayers=[];currentPlayerMarkets=[];currentTeamMarkets=[];
+  resetSelfExclusions();
+  $('markets-zone').classList.add('hidden');
+  $('team-markets-list').innerHTML='';$('markets-list').innerHTML='';
+  $('link-member').innerHTML='';$('link-player').innerHTML='';$('ficha-box').classList.add('hidden');
+  updateLinkControls();
   $('team-picker').classList.add('hidden');$('auth-view').classList.add('hidden');$('app-view').classList.remove('hidden');
   $('active-team-name').textContent=name;$('active-team-type').textContent=type==='f5'?'Fútbol Sala':type==='f7'?'Fútbol 7':'Fútbol 11';
-  const {data:role}=await sb.rpc('my_team_role',{p_team_id:id});currentRole=role||'follower';
+  const {data:role}=await sb.rpc('my_team_role',{p_team_id:id});if(id!==currentTeamId)return;currentRole=role||'follower';
   document.querySelectorAll('.admin-only').forEach(x=>x.classList.toggle('visible',currentRole==='admin'));
   if(currentRole!=='admin' && $('sec-admin').classList.contains('active'))go('home');
   $('round-name').value='';$('round-opponent').value='';$('round-close').value='';
@@ -1726,9 +1762,10 @@ async function claimCredits(){
 }
 
 async function loadPlayers(){
-  const {data,error}=await sb.from('team_players').select('*').eq('team_id',currentTeamId).eq('active',true).order('display_name');if(error)return;
+  const team=currentTeamId;
+  const {data,error}=await sb.from('team_players').select('*').eq('team_id',team).eq('active',true).order('display_name');if(error||team!==currentTeamId)return;
   currentPlayers=data||[];
-  $('roster-list').innerHTML=currentPlayers.map(p=>`<div class="team-item"><div><b>${esc(p.display_name)}</b><div class="muted">${posName(p.usual_position)} · ${levelName(p.initial_level)}</div></div><span>${p.linked_user_id?'<span class="pill">Vinculado</span> ':''}${currentRole==='admin'?`<button class="btn secondary small" data-id="${esc(p.id)}" onclick="editPlayer(this.dataset.id)">Editar</button>`:''}</span></div>`).join('')||'<div class="notice">Plantilla vacía.</div>';
+  $('roster-list').innerHTML=currentPlayers.map(p=>`<div class="team-item"><div><b>${esc(p.display_name)}</b><div class="muted">${posName(p.usual_position)} · ${levelName(p.initial_level)}</div></div><span>${p.linked_user_id?'<span class="pill">Vinculado</span> ':''} ${currentRole==='admin'?`<button class="btn secondary small" data-id="${esc(p.id)}" onclick="editPlayer(this.dataset.id)">Editar</button>${p.linked_user_id?` <button class="btn secondary small unlink-ficha-btn" data-id="${esc(p.id)}" onclick="unlinkFicha(this.dataset.id)" ${linksLocked()?'disabled':''}>Desvincular</button>`:''}`:''}</span></div>`).join('')||'<div class="notice">Plantilla vacía.</div>';
   buildRoundPlayers();
   if(!$('admin-player-rows').children.length)addAdminPlayerRow();
   $('team-info').innerHTML=`<div class="grid2"><div class="stat"><small>Modalidad</small><strong style="font-size:16px">${currentTeamType==='f5'?'Fútbol Sala':currentTeamType==='f7'?'Fútbol 7':'Fútbol 11'}</strong></div><div class="stat"><small>Jugadores</small><strong>${currentPlayers.length}</strong></div></div>`;
@@ -1761,7 +1798,7 @@ function fillLinkMembers(members){
   $('link-member').innerHTML=activos.map(m=>`<option value="${m.user_id}">@${esc(m.username)}</option>`).join('');
   if(activos.some(m=>m.user_id===antes))$('link-member').value=antes;
   $('ficha-box').classList.toggle('hidden',!activos.length||!currentPlayers.length);
-  fillLinkPlayers();
+  fillLinkPlayers();updateLinkControls();
 }
 function fillLinkPlayers(){
   const user=$('link-member').value,suya=currentPlayers.find(p=>p.linked_user_id===user);
@@ -1769,11 +1806,26 @@ function fillLinkPlayers(){
   $('link-player').value=suya?suya.id:'';
 }
 async function saveLink(){
-  const user=$('link-member').value,ficha=$('link-player').value||null;
+  if(currentRole!=='admin'||linksLocked())return alert('Cierra las apuestas antes de modificar las fichas.');
+  const team=currentTeamId,user=$('link-member').value,ficha=$('link-player').value||null;
   if(!user)return;
-  const {error}=await sb.rpc('admin_link_player',{p_team_id:currentTeamId,p_user_id:user,p_player_id:ficha});
+  $('save-link-btn').disabled=true;
+  try{
+    const {error}=await sb.rpc('admin_link_player',{p_team_id:team,p_user_id:user,p_player_id:ficha});
+    if(error)return alert(error.message);
+    if(team!==currentTeamId)return;
+    await loadPlayers();await loadMembers();await loadHome();celebrate(ficha?'Cuenta vinculada':'Vínculo quitado',0);
+  }finally{updateLinkControls()}
+}
+async function unlinkFicha(id){
+  if(currentRole!=='admin'||linksLocked())return alert('Cierra las apuestas antes de modificar las fichas.');
+  const p=currentPlayers.find(p=>p.id===id);
+  if(!p||!confirm(`¿Desvincular la cuenta de ${p.display_name}? Solo hazlo si la asignación ya no es correcta.`))return;
+  const team=currentTeamId;
+  const {error}=await sb.rpc('admin_unlink_team_player',{p_team_id:team,p_player_id:id});
   if(error)return alert(error.message);
-  await loadPlayers();await loadMembers();celebrate(ficha?'Cuenta vinculada':'Vínculo quitado',0);
+  if(team!==currentTeamId)return;
+  await loadPlayers();await loadMembers();await loadHome();celebrate('Vínculo quitado',0);
 }
 async function loadMembers(){
   $('members-list').innerHTML='';loadLegacy();
@@ -1783,7 +1835,7 @@ async function loadMembers(){
   if(error||team!==currentTeamId)return;
   const btn=(m,action,label)=>`<button class="btn secondary small" data-id="${esc(m.user_id)}" data-action="${action}" data-name="${esc(m.username)}" onclick="manageMember(this.dataset)">${label}</button>`;
   fillLinkMembers(data||[]);
-  $('members-list').innerHTML=(data||[]).map(m=>`<div class="team-item"><div><b>@${esc(m.username)}</b><div class="muted">${m.status!=='active'?'Expulsado':m.role==='admin'?'Admin':m.player_name?'Jugador: '+esc(m.player_name):'Seguidor'}</div></div><span class="member-actions">${
+  $('members-list').innerHTML=(data||[]).map(m=>`<div class="team-item"><div><b>@${esc(m.username)}</b><div class="muted">${m.status!=='active'?'Expulsado':m.role==='admin'?'Admin'+(m.player_name?' · Jugador: '+esc(m.player_name):''):m.player_name?'Jugador: '+esc(m.player_name):'Seguidor'}</div></div><span class="member-actions">${
     m.is_me||(m.role==='admin')?'':m.status!=='active'?btn(m,'readmit','Readmitir'):btn(m,'make_admin','Hacer admin')+btn(m,'remove','Expulsar')}</span></div>`).join('');
 }
 let legacyRows=[],legacyMembers=[];
@@ -2083,11 +2135,17 @@ async function loadPast(){
 }
 
 async function loadCurrentRound(){
+  const team=currentTeamId;
   await loadCredits();
-  const {data,error}=await sb.rpc('current_team_round',{p_team_id:currentTeamId});if(error)return;
+  if(team!==currentTeamId)return;
+  const {data,error}=await sb.rpc('current_team_round',{p_team_id:team});if(error||team!==currentTeamId)return;
+  resetSelfExclusions();
+  currentPlayerMarkets=[];currentTeamMarkets=[];slipSelections=[];renderSlip();
+  $('markets-zone').classList.add('hidden');
+  $('team-markets-list').innerHTML='';$('markets-list').innerHTML='';
   if(!data){
     currentRoundId=null;currentRoundData=null;
-    setRoundOpen(null);
+    updateLinkControls();setRoundOpen(null);
     await loadRoundPeople();
     $('no-round-bet').classList.remove('hidden');
     $('markets-zone').classList.add('hidden');
@@ -2100,8 +2158,11 @@ async function loadCurrentRound(){
   }
   currentRoundId=data.id;
   currentRoundData=data;
-  setRoundOpen(data);
+  updateLinkControls();setRoundOpen(data);
+  if(data.status==='open')await loadSelfExclusions(data.id,team);
+  if(team!==currentTeamId||data.id!==currentRoundId)return;
   await loadRoundPeople();
+  if(team!==currentTeamId||data.id!==currentRoundId)return;
   currentOpponentName=data.opponent||'Rival';
   $('bet-round-title').textContent=`${data.name} · ${currentTeamName} vs ${currentOpponentName}`;
   $('bet-round-sub').textContent=data.status==='open'?'Apuestas abiertas hasta '+new Date(data.closes_at).toLocaleString():'Jornada '+data.status;
@@ -2117,17 +2178,24 @@ async function loadCurrentRound(){
   }
 }
 async function loadMarkets(){
+  const round=currentRoundId,team=currentTeamId;
   const [pm,tm]=await Promise.all([
     sb.from('round_player_markets').select('*,team_players(display_name)')
       .eq('round_id',currentRoundId).order('player_id').order('market').order('option').order('line'),
     sb.from('round_team_markets').select('*')
       .eq('round_id',currentRoundId).order('market').order('line')
   ]);
+  if(round!==currentRoundId||team!==currentTeamId)return;
   if(pm.error||tm.error)return alert(pm.error?.message||tm.error?.message);
 
-  currentPlayerMarkets=pm.data||[];
+  // Solo se filtra la pantalla de pronósticos. El panel del admin utiliza su propia consulta completa.
+  currentPlayerMarkets=(pm.data||[]).filter(m=>canPredictPlayer(m.player_id));
   currentTeamMarkets=tm.data||[];
   slipSelections=[];
+  const excluded=(pm.data||[]).some(m=>selfExclusionIds.has(m.player_id));
+  const note=$('own-markets-note');
+  note.classList.toggle('hidden',selfExclusionReady&&!excluded);
+  note.textContent=selfExclusionReady?'Tus mercados individuales no están disponibles para ti. Puedes pronosticar sobre tus compañeros y el partido.':'No se ha podido comprobar tu ficha. Los pronósticos individuales están desactivados temporalmente. Vuelve a entrar en el equipo.';
 
   const teamBtn=(m)=>`
     <button class="market table-odd" data-scope="team" data-id="${m.id}"
@@ -2323,6 +2391,8 @@ function toggleSelection(scope,id,btn){
     ? currentPlayerMarkets.find(m=>m.id===id)
     : currentTeamMarkets.find(m=>m.id===id);
 
+  if(!candidate||(scope==='player'&&!canPredictPlayer(candidate.player_id)))return alert('Esta selección no está disponible.');
+
   // Sustituimos automáticamente cualquier selección excluyente.
   const conflicts=[];
   slipSelections.forEach((s,index)=>{
@@ -2454,9 +2524,15 @@ function goToSlip(){
   setTimeout(()=>$('slip-card').scrollIntoView({behavior:'smooth',block:'center'}),350);
 }
 
-async function placeCurrentBet(){if(!slipSelections.length)return alert('Selecciona al menos un mercado.');const {error}=await sb.rpc('place_bet',{p_round_id:currentRoundId,p_selections:slipSelections});if(error)return alert(error.message);celebrate('🎟️ ¡APUESTA DENTRO!',90);slipSelections=[];renderSlip();await Promise.all([loadHome(),loadHistory()]);$('history-list').scrollIntoView({behavior:calm()?'auto':'smooth',block:'center'})}
+async function placeCurrentBet(){if(!slipSelections.length)return alert('Selecciona al menos un mercado.');if(slipSelections.some(s=>!marketFor(s)||(s.scope==='player'&&!canPredictPlayer(marketFor(s).player_id))))return alert('Hay selecciones que ya no están disponibles.');const {error}=await sb.rpc('place_bet',{p_round_id:currentRoundId,p_selections:slipSelections});if(error)return alert(error.message);celebrate('🎟️ ¡APUESTA DENTRO!',90);slipSelections=[];renderSlip();await Promise.all([loadHome(),loadHistory()]);$('history-list').scrollIntoView({behavior:calm()?'auto':'smooth',block:'center'})}
 async function saveExact(){const marcador=`${currentTeamName} ${Number($('exact-gf').value||0)} - ${Number($('exact-ga').value||0)} ${currentOpponentName}`;const {error}=await sb.rpc('save_exact_score_prediction',{p_round_id:currentRoundId,p_goals_for:Number($('exact-gf').value||0),p_goals_against:Number($('exact-ga').value||0)});if(error)return alert(error.message);celebrate('🎯 Guardado: '+marcador,35);loadHistory()}
-async function saveMvpPrediction(){const {error}=await sb.rpc('save_mvp_prediction',{p_round_id:currentRoundId,p_player_id:$('mvp-prediction').value});if(error)return alert(error.message);celebrate('🏅 ¡MVP elegido!',35)}
+async function saveMvpPrediction(){
+  const player=$('mvp-prediction').value;
+  if(!player||!canPredictPlayer(player))return alert('Elige a otro jugador para tu predicción de MVP.');
+  const {error}=await sb.rpc('save_mvp_prediction',{p_round_id:currentRoundId,p_player_id:player});
+  if(error)return alert(error.message);
+  celebrate('🏅 ¡MVP elegido!',35)
+}
 
 
 function dateForInput(value){
@@ -2948,17 +3024,29 @@ async function completeRound(){
   }finally{$('complete-btn').disabled=false}
 }
 async function loadRoundPeople(){
+  const round=currentRoundId,team=currentTeamId;
   $('vote-card').classList.add('hidden');
-  if(!currentRoundId){$('mvp-prediction').innerHTML='';$('attendance-list').innerHTML='';return}
+  $('save-mvp-prediction-btn').disabled=true;
+  if(!round){$('mvp-prediction').innerHTML='';$('attendance-list').innerHTML='';return}
   const [rp,st,at]=await Promise.all([
     sb.from('round_players').select('player_id').eq('round_id',currentRoundId),
     sb.from('round_mvp_vote_state').select('is_open').eq('round_id',currentRoundId),
     sb.from('round_attendance').select('player_id,attended').eq('round_id',currentRoundId)
   ]);
+  if(round!==currentRoundId||team!==currentTeamId)return;
   const ids=new Set((rp.data||[]).map(x=>x.player_id));
   const called=currentPlayers.filter(p=>ids.has(p.id));
   const opt=p=>`<option value="${p.id}">${esc(p.display_name)}</option>`;
-  $('mvp-prediction').innerHTML=called.map(opt).join('');
+  const candidates=called.filter(p=>canPredictPlayer(p.id));
+  const mvp=$('mvp-prediction'),note=$('mvp-own-note');
+  const previous=mvp.value;
+  mvp.innerHTML=candidates.length?'<option value="">Elige un jugador</option>'+candidates.map(opt).join(''):'<option value="">Sin jugadores disponibles</option>';
+  if(candidates.some(p=>p.id===previous))mvp.value=previous;
+  mvp.disabled=!candidates.length;
+  $('save-mvp-prediction-btn').disabled=!candidates.length;
+  note.classList.toggle('hidden',selfExclusionReady&&candidates.length===called.length);
+  note.textContent=selfExclusionReady?(candidates.length?'No puedes predecirte a ti mismo como MVP.':'No hay otros jugadores disponibles para este pronóstico.'):'No se ha podido verificar tu ficha. La predicción de MVP está desactivada.';
+  // La votación real del MVP y la asistencia conservan todos los convocados.
   const absent=new Set((at.data||[]).filter(x=>!x.attended).map(x=>x.player_id));
   $('attendance-list').innerHTML=called.map(p=>`<label class="chk"><input class="att-check" type="checkbox" value="${p.id}" ${absent.has(p.id)?'':'checked'}>${esc(p.display_name)}</label>`).join('');
   $('mvp-vote-select').innerHTML=called.filter(p=>!absent.has(p.id)).map(opt).join('');
