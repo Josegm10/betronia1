@@ -900,6 +900,13 @@ label.chk>span{flex:1;line-height:1.45}
 .play-shortcuts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 0 14px}
 .play-shortcuts .btn{font-size:12px;padding:10px 6px}
 #sec-play #markets-anchor,#sec-play #exact-card,#sec-play #history-list{scroll-margin-top:12px}
+
+#sec-admin details>summary{cursor:pointer;font-weight:800;padding:8px 0}
+#sec-admin .stat-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#sec-admin .stat-row>b{grid-column:1/-1}
+#sec-admin .stat-row .step-row{display:flex;flex-direction:column;align-items:flex-start;margin:0;gap:4px}
+#sec-admin .stat-row .step{max-width:100%}
+#sec-admin .stat-row .hidden{display:none!important}
 </style>
 </head>
 <body>
@@ -1214,26 +1221,27 @@ label.chk>span{flex:1;line-height:1.45}
     <section id="sec-admin" class="section admin-only">
       <div class="card">
         <button class="linklike admin-back" type="button" onclick="go('team')">← Volver a Equipo</button>
-        <h2>Panel admin</h2>
+        <h2>Administración</h2><div class="notice" id="admin-next" aria-live="polite">Cargando jornada…</div><button class="btn" id="admin-next-btn" onclick="adminNext()">CONTINUAR</button><div class="grid2" style="margin-top:8px"><button class="btn secondary" onclick="go('team')">MI EQUIPO</button><button class="btn secondary" onclick="go('stats')">HISTORIAL Y ESTADÍSTICAS</button></div>
         <button type="button" class="btn secondary" onclick="startPasos()">🧭 VER PASOS</button>
         <div class="explica"><b>💡 ¿Qué hace?</b><p>Aquí lleváis las jornadas. Cada semana: <strong>crear jornada</strong> → las apuestas se cierran solas → <strong>validar el resultado</strong> → <strong>votar el MVP</strong>. Para invitar gente, id a Equipo.</p></div>
       </div>
       <div class="card" id="plantilla-card">
-        <h2>1. Plantilla</h2><div class="explica"><b>💡 ¿Qué hace?</b><p>Añade jugadores a vuestro equipo. Su posición y nivel sirven para calcular las cuotas. Para cambiar o quitar uno que ya existe, id a Equipo → Plantilla.</p></div><div id="admin-player-rows"></div>
+        <details id="admin-roster-details"><summary>Configuración · Añadir jugadores</summary><div class="explica"><b>💡 ¿Qué hace?</b><p>Añade jugadores a vuestro equipo. Su posición y nivel sirven para calcular las cuotas. Para cambiar o quitar uno que ya existe, id a Equipo → Plantilla.</p></div><div id="admin-player-rows"></div>
         <button class="btn secondary" onclick="addAdminPlayerRow()">+ AÑADIR JUGADOR</button>
-        <button class="btn" style="margin-top:8px" onclick="saveAdminPlayers()">GUARDAR PLANTILLA</button>
+        <button class="btn" style="margin-top:8px" onclick="saveAdminPlayers()">GUARDAR PLANTILLA</button></details>
       </div>
       <div class="card" id="jornada-card">
-        <h2>2. Crear jornada</h2><div class="explica"><b>💡 ¿Qué hace?</b><p>Prepara el próximo partido y genera las cuotas. Poned el rival, lo fuerte que es, la hora de cierre (antes de que empiece) y quién va convocado.</p></div>
+        <h2>Crear jornada</h2><div id="admin-wizard-label" class="notice">Paso 1 de 3 · Partido</div><div id="admin-wizard-1"><div class="explica"><b>💡 ¿Qué hace?</b><p>Prepara el próximo partido y genera las cuotas. Poned el rival, lo fuerte que es, la hora de cierre (antes de que empiece) y quién va convocado.</p></div>
         <div class="row"><div><label>Nombre</label><input id="round-name" placeholder="Jornada 1"></div><div><label>Rival</label><input id="round-opponent" placeholder="Rival"></div></div>
         <label>Cierre de apuestas</label><input id="round-close" type="datetime-local">
         <label>El rival es…</label>
         <select id="round-rival"><option value="weaker">Más flojo que nosotros</option><option value="even" selected>Igualado</option><option value="stronger">Más fuerte que nosotros</option></select>
-        <div id="round-players" style="margin-top:10px"></div>
-        <button class="btn" style="margin-top:10px" onclick="createRound()">GENERAR CUOTAS</button>
+        <button class="btn" onclick="adminWizard(2)">SIGUIENTE · CONVOCATORIA</button></div>
+        <div id="admin-wizard-2" class="hidden"><div class="grid2"><button class="btn secondary" onclick="adminSelectAll(true)">Todos</button><button class="btn secondary" onclick="adminSelectAll(false)">Ninguno</button></div><div id="round-players" style="margin-top:10px"></div><button class="btn secondary" onclick="adminWizard(1)">ATRÁS</button><button class="btn" onclick="adminWizard(3)">REVISAR JORNADA</button></div>
+        <div id="admin-wizard-3" class="hidden"><div id="admin-wizard-review" class="notice"></div><p class="muted">Al publicar se generan las cuotas y se abre la jornada. Podrás ajustar las cuotas antes del primer pronóstico.</p><button class="btn secondary" onclick="adminWizard(2)">ATRÁS</button><button id="admin-publish" class="btn" onclick="adminPublish()">PUBLICAR JORNADA</button></div>
       </div>
       <div id="admin-round-card" class="card hidden">
-        <h2>3. Control de jornada</h2><div class="explica"><b>💡 ¿Qué hace?</b><p>Las apuestas se cierran solas a la hora indicada. Aquí podéis cambiar esa hora o cerrarlas ya, mientras sigan abiertas.</p></div>
+        <h2>Control de jornada</h2><div class="explica"><b>💡 ¿Qué hace?</b><p>Las apuestas se cierran solas a la hora indicada. Aquí podéis cambiar esa hora o cerrarlas ya, mientras sigan abiertas.</p></div>
         <div id="admin-round-control-empty" class="notice">No hay una jornada activa.</div>
         <div id="admin-round-control" class="hidden">
           <div id="admin-current-round-summary" class="notice"></div>
@@ -1247,17 +1255,17 @@ label.chk>span{flex:1;line-height:1.45}
       </div>
 
       <div id="admin-odds-card" class="card hidden">
-        <h2>4. Gestionar cuotas</h2>
+        <details id="admin-odds-details"><summary>Opciones avanzadas · Revisar cuotas</summary>
         <div class="explica"><b>💡 ¿Qué hace?</b><p>Las cuotas ya salen calculadas: <strong>no hace falta tocarlas</strong>. Si queréis corregir alguna, hacedlo antes de la primera apuesta. En los mercados Sí/No, la contraria se recalcula sola.</p></div>
         <div id="admin-odds-empty" class="notice">Crea o carga una jornada para gestionar sus cuotas.</div>
         <div id="admin-odds-panel" class="hidden">
           <div id="admin-odds"></div>
           <button class="btn" style="margin-top:10px" onclick="saveAllAdminOdds()">💾 GUARDAR TODAS LAS CUOTAS</button>
-        </div>
+        </div></details>
       </div>
 
       <div id="admin-result-card" class="card hidden">
-        <h2>5. Resultado y estadísticas</h2><div class="explica"><b>💡 ¿Qué hace?</b><p>Se usa después del partido. Poned el marcador y los datos de los jugadores y pulsad «Completar y liquidar»: se reparten los puntos. <strong>Solo se puede hacer una vez</strong>, así que revisadlo antes.</p></div>
+        <h2>Resultado y estadísticas</h2><div class="explica"><b>💡 ¿Qué hace?</b><p>Se usa después del partido. Poned el marcador y los datos de los jugadores y pulsad «Completar y liquidar»: se reparten los puntos. <strong>Solo se puede hacer una vez</strong>, así que revisadlo antes.</p></div>
         <div id="admin-result-empty" class="notice">Crea o carga una jornada para introducir el resultado.</div>
         <div id="admin-result-form" class="hidden">
           <div class="grid2 par-res"><div><label for="gf">Goles · <b class="n-propio">Vuestro equipo</b></label><input id="gf" type="number" min="0" value="0"></div><div><label for="ga">Goles · <b class="n-rival">Rival</b></label><input id="ga" type="number" min="0" value="0"></div></div>
@@ -1269,12 +1277,12 @@ label.chk>span{flex:1;line-height:1.45}
             <label class="chk"><input type="checkbox" id="tr-saves" onchange="toggleTracked()">Paradas</label>
             <label class="chk"><input type="checkbox" id="tr-corners" onchange="toggleTracked()">Córners</label>
           </div>
-          <div id="stats-list"></div>
-          <button id="complete-btn" class="btn" style="margin-top:10px" onclick="completeRound()">COMPLETAR Y LIQUIDAR</button>
+          <div id="admin-goal-check" class="notice" aria-live="polite"></div><div id="stats-list"></div>
+          <button id="complete-btn" class="btn" style="margin-top:10px" onclick="completeRound()">REVISAR Y VALIDAR RESULTADO</button>
         </div>
       </div>
-      <div class="card">
-        <h2>6. MVP del partido</h2>
+      <div class="card hidden" id="admin-mvp-card">
+        <h2>MVP del partido</h2>
         <div class="explica"><b>💡 ¿Qué hace?</b><p>Elige al mejor del partido. Desmarcad a quien no jugó (no se le podrá votar), marcad quién puede votar y pulsad «Abrir votación»; se vota desde Inicio. Al cerrarla sale el ganador.</p></div>
         <b class="vot-titulo">⚽ Jugaron</b>
         <div id="attendance-list"></div>
@@ -1368,6 +1376,7 @@ function go(name){
   const tab=$('nav-'+(name==='admin'?'team':name));
   tab?.classList.add('active');tab?.setAttribute('aria-current','page');
   window.scrollTo({top:0,behavior:'auto'});
+  if(name==='admin')updateAdminContextVisibility(adminMarketCount);
   if(name==='team'&&currentTeamId&&pushLoadedTeam!==currentTeamId){
     pushLoadedTeam=currentTeamId;loadPush();
   }
@@ -1512,14 +1521,14 @@ async function loadTeams(){
 }
 let pasoActual=0;
 const minJugadores=()=>({f5:5,f7:7,f11:11}[currentTeamType]||7);
-function irAPaso(seccion,id){go(seccion);setTimeout(()=>$(id)?.scrollIntoView({behavior:'smooth',block:'start'}),350)}
+function irAPaso(seccion,id){go(seccion);if(id==='plantilla-card')$('admin-roster-details').open=true;setTimeout(()=>$(id)?.scrollIntoView({behavior:'smooth',block:'start'}),350)}
 function pintarPasos(){
   const b=$('pasos-bar');b.classList.toggle('hidden',!pasoActual);if(!pasoActual)return;
   const min=minJugadores(),n=currentPlayers.length;
   const T={
     1:['Paso 1 de 3 · Plantilla',`Añade al menos ${min} jugadores con su posición y nivel. Ahora tenéis ${n}.`,33,n>=min?'Siguiente':'Faltan jugadores'],
     2:['Paso 2 de 3 · Invita y vincula','Comparte el enlace o el código. Cuando se unan los jugadores, asigna a cada cuenta su ficha en Miembros antes de abrir la jornada.',66,'Continuar a jornada'],
-    3:['Paso 3 de 3 · Primera jornada','Introduce el rival, la hora de cierre y los convocados. Pulsa GENERAR CUOTAS cuando hayas vinculado a los jugadores.',100,'Cerrar guía'],
+    3:['Paso 3 de 3 · Primera jornada','Introduce el rival, la hora de cierre y los convocados. Publica la jornada cuando hayas vinculado a los jugadores.',100,'Cerrar guía'],
     4:['¡Todo listo!','La jornada está creada. Ya podéis jugar.',100,'Ir a Jugar']
   }[pasoActual];
   $('pasos-titulo').textContent=T[0];$('pasos-texto').textContent=T[1];$('pasos-prog').style.width=T[2]+'%';
@@ -2568,15 +2577,35 @@ function dateForInput(value){
 }
 
 
+let adminMarketCount=0,adminVoteOpen=false;
+function adminSelectAll(v){document.querySelectorAll('.rp-check').forEach(x=>x.checked=v)}
+function adminWizard(n){
+ if(n>1&&(!val('round-opponent')||!$('round-close').value||new Date($('round-close').value)<=new Date()))return alert('Indica el rival y una fecha de cierre futura.');
+ const count=document.querySelectorAll('.rp-check:checked').length;
+ if(n===3&&!count)return alert('Selecciona al menos un convocado.');
+ for(let i=1;i<=3;i++)$('admin-wizard-'+i).classList.toggle('hidden',i!==n);
+ $('admin-wizard-label').textContent='Paso '+n+' de 3 · '+['Partido','Convocatoria','Revisión'][n-1];
+ if(n===3)$('admin-wizard-review').textContent=(val('round-name')||'Jornada')+' · '+val('round-opponent')+' · '+count+' convocados · Cierre: '+new Date($('round-close').value).toLocaleString('es-ES');
+}
+async function adminPublish(){const b=$('admin-publish');if(b.disabled)return;b.disabled=true;try{await createRound();}finally{b.disabled=false}}
+function adminNext(){const r=currentRoundData;const id=!r?'jornada-card':r.status==='completed'?'admin-mvp-card':r.status==='open'&&new Date(r.closes_at)>new Date()?'admin-round-card':'admin-result-card';$(id)?.scrollIntoView({behavior:'smooth',block:'start'})}
+function adminGoalCheck(){const sum=[...document.querySelectorAll('#stats-list .st-g')].reduce((a,x)=>a+Number(x.value||0),0);const gf=Number($('gf').value||0);$('admin-goal-check').textContent='Goles individuales: '+sum+' / Marcador: '+gf+(sum>gf?' · Revisa los goles':sum<gf?' · Comprueba la diferencia (p. ej. autogoles)':' · Coinciden');}
 function updateAdminContextVisibility(marketCount=0){
+ adminMarketCount=marketCount;
   if(currentRole!=='admin')return;
 
   const hasRound=!!currentRoundData;
   const now=new Date();
   const closeAt=hasRound?new Date(currentRoundData.closes_at):null;
+ const completed=hasRound&&currentRoundData.status==='completed';
+ const active=hasRound&&currentRoundData.status==='open'&&closeAt>now;
+ $('jornada-card').classList.toggle('hidden',hasRound&&!completed);
+ $('admin-mvp-card').classList.toggle('hidden',!completed);
+ $('admin-next').textContent=!hasRound?'Sin jornada · Prepara el próximo partido':completed?'Jornada completada · Gestiona el MVP o prepara el próximo partido':active?'Pronósticos abiertos · El cierre es automático':'Pronósticos cerrados · Registra el resultado tras el partido';
+ $('admin-next-btn').textContent=!hasRound?'CREAR JORNADA':completed?'GESTIONAR MVP':active?'GESTIONAR JORNADA':'INTRODUCIR RESULTADOS';
 
   // Fase 1: jornada existente -> control de cierre.
-  $('admin-round-card')?.classList.toggle('hidden',!hasRound);
+  $('admin-round-card')?.classList.toggle('hidden',!active);
 
   // Fase 2: cuotas solo mientras las apuestas siguen abiertas
   // y ya se han generado mercados.
@@ -2984,11 +3013,12 @@ async function createRound(){
   currentRoundId=data;
   await Promise.all([loadHome(),loadCurrentRound()]);
   await prefillRound();
+  adminWizard(1);
   arbitro('saque');
   pasosAvanzar('jornada');
 }
 function stepper(cls,label){return `<div class="step-row s-${cls}"><span>${label}</span><span class="step"><button type="button" onclick="bump(this,-1)">−</button><input class="st-${cls}" type="number" inputmode="numeric" min="0" value="0"><button type="button" onclick="bump(this,1)">+</button></span></div>`}
-function bump(b,d){const i=b.parentElement.querySelector('input');i.value=Math.max(0,Number(i.value||0)+d)}
+function bump(b,d){const i=b.parentElement.querySelector('input');i.value=Math.max(0,Number(i.value||0)+d);adminGoalCheck()}
 function toggleTracked(){
   const on=id=>$('tr-'+id).checked;
   document.querySelectorAll('.s-sot').forEach(x=>x.classList.toggle('hidden',!on('shots')));
@@ -3020,7 +3050,7 @@ async function buildStatsForm(){
   statsRoundId=key;
   const called=new Map((data||[]).map(x=>[x.player_id,x.position_this_round]));
   $('stats-list').innerHTML=currentPlayers.filter(p=>called.has(p.id)).map(p=>`<div class="notice stat-row" data-id="${p.id}"><b>${esc(p.display_name)}</b>${stepper('g','⚽ Goles')}${stepper('a','🎯 Asistencias')}${stepper('sot','🥅 Remates a puerta')}${stepper('c','🟨 Tarjetas')}${called.get(p.id)==='goalkeeper'?stepper('sv','🧤 Paradas'):''}</div>`).join('');
-  toggleTracked();
+  toggleTracked();adminGoalCheck();
 }
 let currentAllMarkets=new Map();
 async function loadAllMarkets(){
@@ -3032,6 +3062,7 @@ async function completeRound(){
   const n=(r,c)=>Number(r.querySelector('.st-'+c)?.value||0);
   const stats=[...document.querySelectorAll('.stat-row')].map(r=>({player_id:r.dataset.id,goals:n(r,'g'),assists:n(r,'a'),cards:n(r,'c'),shots_on_target:Math.max(n(r,'sot'),$('tr-shots').checked?n(r,'g'):0),saves:n(r,'sv')}));
   const goals=stats.reduce((t,x)=>t+x.goals,0);
+  if(stats.some(x=>Object.entries(x).some(([k,v])=>k!=='player_id'&&(!Number.isInteger(v)||v<0)))||['gf','ga','cf_cards','ca_cards','corners_for','corners_against'].some(id=>!Number.isInteger(Number($(id).value||0))||Number($(id).value||0)<0))return alert('Introduce números enteros no negativos.');
   if(goals>Number($('gf').value||0))return alert('Los jugadores suman más goles que el equipo.');
   if(!confirm(`¿Completar la jornada con este resultado?\n\n${currentTeamName}: ${$('gf').value||0}\n${currentOpponentName}: ${$('ga').value||0}\n\nNo se puede deshacer.`))return;
   $('complete-btn').disabled=true;
@@ -3045,6 +3076,7 @@ async function completeRound(){
     $('admin-result-card')?.classList.add('hidden');
     await Promise.all([loadHome(),loadRanking(),loadHall(),loadHistory(),loadCurrentRound()]);
     await prefillRound();
+    adminWizard(1);if(currentRoundData?.status==='completed')$('admin-mvp-card').scrollIntoView({behavior:'smooth'});
   }finally{$('complete-btn').disabled=false}
 }
 async function loadRoundPeople(){
@@ -3116,6 +3148,7 @@ async function closeMvpVote(){
 }
 async function loadMvpWinners(){const {data}=await sb.from('round_mvp_winners').select('votes,team_players(display_name)').eq('round_id',currentRoundId);$('mvp-winners').innerHTML=(data||[]).map(x=>`<div class="notice">🏅 ${esc(x.team_players?.display_name||'Jugador')} · ${x.votes} voto(s)</div>`).join('')||'<div class="notice">Sin MVP determinado.</div>'}
 
+document.addEventListener('input',e=>{if(e.target.id==='gf'||e.target.classList.contains('st-g'))adminGoalCheck()});
 boot();
 </script>
 <script>
