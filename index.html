@@ -1009,6 +1009,10 @@ label.chk>span{flex:1;line-height:1.45}
         <div class="stat"><small>Tu posición</small><strong id="home-rank">—</strong></div>
         <div class="stat"><small>Créditos</small><strong id="home-credits">0</strong></div>
       </div>
+      <div id="home-claim-card" class="card play-wallet hidden">
+        <button id="home-claim-btn" class="btn claim" type="button" onclick="claimCredits()">RECOGER 5 CRÉDITOS</button>
+        <p id="home-claim-note" class="muted" style="margin:6px 0 0;font-size:12px">Disponibles para esta jornada.</p>
+      </div>
       <div class="card home-match">
         <div class="home-round-label" id="home-round-label">PRÓXIMA JORNADA</div>
         <div id="home-round">Todavía no hay jornada.</div>
@@ -1050,7 +1054,7 @@ label.chk>span{flex:1;line-height:1.45}
     <section id="sec-play" class="section">
       <div class="card play-wallet">
         <div class="play-wallet-row"><span>Créditos disponibles</span><strong id="play-credits">0</strong></div>
-        <button id="claim-btn" class="btn claim hidden" onclick="claimCredits()">RECLAMAR 5 CRÉDITOS</button>
+        <button id="claim-btn" class="btn claim hidden" onclick="claimCredits()">RECOGER 5 CRÉDITOS</button>
         <p id="claim-note" class="muted"></p>
       </div>
       <div class="play-shortcuts">
@@ -1377,6 +1381,7 @@ function go(name){
   tab?.classList.add('active');tab?.setAttribute('aria-current','page');
   window.scrollTo({top:0,behavior:'auto'});
   if(name==='admin')updateAdminContextVisibility(adminMarketCount);
+  if(name==='home'||name==='play')refreshCreditView().catch(console.warn);
   if(name==='team'&&currentTeamId&&pushLoadedTeam!==currentTeamId){
     pushLoadedTeam=currentTeamId;loadPush();
   }
@@ -1562,9 +1567,10 @@ async function createTeam(){
   startPasos();
 }
 async function joinTeam(){const {data,error}=await sb.rpc('join_team_by_code',{p_code:val('invite-code').replace(/[\s-]/g,'')});if(error)return alert(error.message);await loadTeams();const {data:t}=await sb.from('teams').select('*').eq('id',data).single();await openTeam(data,t.football_type,t.name)}
-async function backToTeams(){currentTeamId=null;currentRoundId=null;currentRoundData=null;resetSelfExclusions();$('app-view').classList.add('hidden');$('team-picker').classList.remove('hidden');await loadTeams()}
+async function backToTeams(){creditReadyTeam=null;creditRequestSeq++;currentTeamId=null;currentRoundId=null;currentRoundData=null;resetSelfExclusions();$('app-view').classList.add('hidden');$('team-picker').classList.remove('hidden');await loadTeams()}
 
 async function openTeam(id,type,name){
+  creditReadyTeam=null;creditRequestSeq++;resetCreditUI();
   currentTeamId=id;currentTeamType=type;currentTeamName=name;
   currentRoundId=null;currentRoundData=null;currentPlayers=[];currentPlayerMarkets=[];currentTeamMarkets=[];
   resetSelfExclusions();
@@ -1764,23 +1770,78 @@ function countTo(el,to){
   const step=now=>{const k=Math.max(0,Math.min(1,(now-start)/600));el.textContent=Math.round(from+(to-from)*k);if(k<1)el._raf=requestAnimationFrame(step)};
   el._raf=requestAnimationFrame(step);
 }
-async function loadCredits(){
-  const team=currentTeamId;
-  const {data,error}=await sb.rpc('credit_status',{p_team_id:team});
-  if(error||!data||team!==currentTeamId)return;
+// Recarga de 5 créditos por jornada. Supabase es la fuente de verdad.
+let creditRequestSeq=0,creditReadyTeam=null,creditRefreshToken=null,creditClaimToken=null,roundLoadDepth=0;
+function resetCreditUI(){
+  $('claim-btn').classList.add('hidden');
+  $('home-claim-card').classList.add('hidden');
+  $('claim-note').textContent='Comprobando créditos…';
+  $('home-credits').textContent=0;$('play-credits').textContent=0;
+  $('claim-btn').disabled=false;$('home-claim-btn').disabled=false;
+}
+function renderCreditStatus(data){
+  const can=!!data?.can_claim;
+  $('claim-btn').classList.toggle('hidden',!can);
+  $('home-claim-card').classList.toggle('hidden',!can);
+  const busy=creditClaimToken?.team===currentTeamId;
+  $('claim-btn').disabled=busy;$('home-claim-btn').disabled=busy;
+  if(!data){
+    $('claim-note').textContent='No se han podido comprobar los créditos. Se volverá a intentar automáticamente.';
+    return;
+  }
   countTo($('home-credits'),Number(data.credits)||0);
   countTo($('play-credits'),Number(data.credits)||0);
-  $('claim-btn').classList.toggle('hidden',!data.can_claim);
-  $('claim-note').textContent=data.can_claim?'Si no los recoges, no se acumulan'
-    :data.reason==='no_round'?'Se activan al lanzar la jornada':'Recogidos esta semana';
+  $('claim-note').textContent=can?'Disponibles para esta jornada. No se acumulan.'
+    :data.reason==='no_round'?'Se desbloquean al publicar una jornada.'
+    :data.reason==='claimed'?'Ya has recogido o utilizado los créditos de esta jornada.':'Créditos no disponibles.';
+}
+async function loadCredits(){
+  const team=currentTeamId,seq=++creditRequestSeq;
+  if(!team)return null;
+  try{
+    const {data,error}=await sb.rpc('credit_status',{p_team_id:team});
+    if(team!==currentTeamId||seq!==creditRequestSeq)return null;
+    if(error||!data){renderCreditStatus(null);return null}
+    renderCreditStatus(data);
+    return data;
+  }catch(e){
+    if(team===currentTeamId&&seq===creditRequestSeq)renderCreditStatus(null);
+    return null;
+  }
+}
+async function refreshCreditView(){
+  const team=currentTeamId;
+  // No consultar en segundo plano, durante un cambio de equipo o una carga de jornada.
+  if(!team||creditReadyTeam!==team||document.hidden||roundLoadDepth
+    ||creditClaimToken?.team===team||creditRefreshToken?.team===team)return;
+  if(!$('sec-home').classList.contains('active')&&!$('sec-play').classList.contains('active'))return;
+  const token={team};creditRefreshToken=token;
+  try{
+    const data=await loadCredits();
+    if(!data||team!==currentTeamId||creditReadyTeam!==team||roundLoadDepth)return;
+    // Si otro admin acaba de publicar, actualizar también los mercados de la nueva jornada.
+    // No recargar la misma jornada: se conservarán las selecciones del boleto.
+    if(data.round_id&&data.round_id!==currentRoundId)await loadCurrentRound();
+  }finally{if(creditRefreshToken===token)creditRefreshToken=null}
 }
 async function claimCredits(){
-  $('claim-btn').disabled=true;
-  const {error}=await sb.rpc('claim_weekly_credits',{p_team_id:currentTeamId});
-  $('claim-btn').disabled=false;
-  if(error)alert(error.message);
-  else celebrate('💰 ¡+5 CRÉDITOS!',70);
-  await loadHome();
+  const team=currentTeamId;
+  if(!team||creditClaimToken?.team===team)return;
+  const token={team};creditClaimToken=token;
+  $('claim-btn').disabled=true;$('home-claim-btn').disabled=true;
+  try{
+    const {error}=await sb.rpc('claim_weekly_credits',{p_team_id:team});
+    if(team!==currentTeamId)return;
+    if(error)alert(error.message);
+    else celebrate('💰 ¡5 CRÉDITOS RECOGIDOS!',70);
+  }catch(e){if(team===currentTeamId)alert('No se pudo completar la petición. Comprueba tus créditos antes de volver a intentarlo.')}
+  finally{
+    if(team===currentTeamId)await loadCredits();
+    if(creditClaimToken===token){
+      creditClaimToken=null;
+      if(team===currentTeamId){$('claim-btn').disabled=false;$('home-claim-btn').disabled=false;}
+    }
+  }
 }
 
 async function loadPlayers(){
@@ -2114,7 +2175,11 @@ function setRoundOpen(round){
       apply(false);renderHomeRound(round,false);
       $('markets-zone').classList.add('hidden');$('no-round-bet').classList.remove('hidden');
       $('bet-round-sub').textContent=round.status==='completed'?'Jornada completada':'Pronósticos cerrados';
-      slipSelections=[];renderSlip();return;
+      slipSelections=[];renderSlip();
+      if(round.status==='open'){
+        $('claim-btn').classList.add('hidden');$('home-claim-card').classList.add('hidden');
+        $('claim-note').textContent='Se desbloquean al publicar una jornada.';loadCredits();
+      }return;
     }
     const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);
     el.classList.remove('closed');
@@ -2167,10 +2232,12 @@ async function loadPast(){
 }
 
 async function loadCurrentRound(){
-  const team=currentTeamId;
+  const team=currentTeamId;roundLoadDepth++;
+  try{
   await loadCredits();
   if(team!==currentTeamId)return;
   const {data,error}=await sb.rpc('current_team_round',{p_team_id:team});if(error||team!==currentTeamId)return;
+  creditReadyTeam=team;
   resetSelfExclusions();
   currentPlayerMarkets=[];currentTeamMarkets=[];slipSelections=[];renderSlip();
   $('markets-zone').classList.add('hidden');
@@ -2209,6 +2276,7 @@ async function loadCurrentRound(){
     updateAdminContextVisibility(0);
     await loadAdminOdds();
   }
+  }finally{roundLoadDepth--}
 }
 async function loadMarkets(){
   const round=currentRoundId,team=currentTeamId;
@@ -3149,6 +3217,10 @@ async function closeMvpVote(){
 async function loadMvpWinners(){const {data}=await sb.from('round_mvp_winners').select('votes,team_players(display_name)').eq('round_id',currentRoundId);$('mvp-winners').innerHTML=(data||[]).map(x=>`<div class="notice">🏅 ${esc(x.team_players?.display_name||'Jugador')} · ${x.votes} voto(s)</div>`).join('')||'<div class="notice">Sin MVP determinado.</div>'}
 
 document.addEventListener('input',e=>{if(e.target.id==='gf'||e.target.classList.contains('st-g'))adminGoalCheck()});
+// Actualizar con la app abierta y al volver desde WhatsApp/otra pestaña.
+setInterval(()=>refreshCreditView().catch(e=>console.warn('Actualización de créditos:',e)),30000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshCreditView().catch(console.warn)});
+window.addEventListener('focus',()=>refreshCreditView().catch(console.warn));
 boot();
 </script>
 <script>
