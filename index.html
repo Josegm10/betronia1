@@ -1088,7 +1088,7 @@ label.chk>span{flex:1;line-height:1.45}
         <div style="display:flex;justify-content:space-between"><b>Tu boleto</b><span id="slip-count" class="pill">0/8</span></div>
         <div id="slip-list"></div>
         <div class="row" style="margin-top:10px"><div class="stat"><small>Cuota</small><strong id="slip-odds">@1.00</strong></div><div class="stat"><small>Puntos</small><strong id="slip-points">5</strong></div></div>
-        <button class="btn" style="margin-top:10px" onclick="placeCurrentBet()">APOSTAR 5 CRÉDITOS</button>
+        <button class="btn" style="margin-top:10px" id="place-bet-btn" onclick="placeCurrentBet()">APOSTAR 5 CRÉDITOS</button>
       </div>
       </div>
       <div class="card" id="exact-card">
@@ -1382,6 +1382,7 @@ function go(name){
   window.scrollTo({top:0,behavior:'auto'});
   if(name==='admin')updateAdminContextVisibility(adminMarketCount);
   if(name==='home'||name==='play')refreshCreditView().catch(console.warn);
+  if(name==='home')refreshPastOnHome(true);
   if(name==='team'&&currentTeamId&&pushLoadedTeam!==currentTeamId){
     pushLoadedTeam=currentTeamId;loadPush();
   }
@@ -1567,10 +1568,10 @@ async function createTeam(){
   startPasos();
 }
 async function joinTeam(){const {data,error}=await sb.rpc('join_team_by_code',{p_code:val('invite-code').replace(/[\s-]/g,'')});if(error)return alert(error.message);await loadTeams();const {data:t}=await sb.from('teams').select('*').eq('id',data).single();await openTeam(data,t.football_type,t.name)}
-async function backToTeams(){creditReadyTeam=null;creditRequestSeq++;currentTeamId=null;currentRoundId=null;currentRoundData=null;resetSelfExclusions();$('app-view').classList.add('hidden');$('team-picker').classList.remove('hidden');await loadTeams()}
+async function backToTeams(){creditReadyTeam=null;creditRequestSeq++;pastRequestSeq++;pastLoadingTeam=null;pastPendingTeam=null;currentTeamId=null;currentRoundId=null;currentRoundData=null;resetSelfExclusions();$('app-view').classList.add('hidden');$('team-picker').classList.remove('hidden');await loadTeams()}
 
 async function openTeam(id,type,name){
-  creditReadyTeam=null;creditRequestSeq++;resetCreditUI();
+  creditReadyTeam=null;creditRequestSeq++;resetCreditUI();pastRequestSeq++;pastLoadingTeam=null;pastPendingTeam=null;
   currentTeamId=id;currentTeamType=type;currentTeamName=name;
   currentRoundId=null;currentRoundData=null;currentPlayers=[];currentPlayerMarkets=[];currentTeamMarkets=[];
   resetSelfExclusions();
@@ -2189,22 +2190,56 @@ function setRoundOpen(round){
 }
 
 // Resultados, último MVP y resumen de la última jornada terminada
-async function loadPast(){
+let pastRequestSeq=0,pastLoadingTeam=null,pastPendingTeam=null;
+function refreshPastOnHome(force=false){
   const team=currentTeamId;
+  if(!team||document.hidden||creditReadyTeam!==team||pastLoadingTeam===team||!$('sec-home').classList.contains('active'))return;
+  if(force||pastPendingTeam===team)loadPast().catch(console.warn);
+}
+// Solo mostrar acierto/fallo de MVP cuando hay cierre y ganador confirmado.
+// No convertir los cero puntos provisionales de Supabase en un pronóstico fallado.
+function mvpSummary(state,pred,winners,g,errors={}){
+  const unknown=errors.state||errors.winners;
+  const closed=!unknown&&state?.is_open===false&&!!state?.closed_at;
+  const names=winners.map(w=>w.team_players?.display_name).filter(Boolean).join(', ');
+  const winner=unknown?'Estado no disponible':state?.is_open?'⏳ Votación abierta':!closed?'⏳ Pendiente de votación':names||'Sin MVP determinado';
+  let prediction,provisional=false;
+  if(errors.prediction){prediction='⏳ Estado no disponible';provisional=true}
+  else if(!pred)prediction='Sin pronóstico';
+  else if(!closed){prediction='⏳ Pendiente';provisional=true}
+  else if(!winners.length)prediction='Sin MVP · 0 pts';
+  else{
+    const hit=winners.some(w=>w.player_id===pred.predicted_player_id);
+    const pts=Number(g.mvp_prediction_points)||0;
+    if(hit&&g.mvp_prediction_hit===true&&pts>0)prediction='✅ +'+pts+' pts';
+    else if(!hit&&g.mvp_prediction_hit===false&&pts===0)prediction='❌ 0 pts';
+    else{prediction='⏳ Pendiente de puntuación';provisional=true}
+  }
+  return {prediction,winner,provisional,pending:!closed||provisional};
+}
+async function loadPast(){
+  const team=currentTeamId,seq=++pastRequestSeq;
+  if(!team)return;
+  pastLoadingTeam=team;
+  try{
   const {data:{user}}=await sb.auth.getUser();
   const {data:rounds}=await sb.from('rounds').select('id,name,opponent,round_number,status,completed_at').eq('team_id',team).eq('status','completed').order('round_number',{ascending:false}).limit(30);
   const done=(rounds||[]).filter(r=>r.status==='completed');
   const ids=done.map(r=>r.id);
-  let stats=[],mvps=[],mine=[];
+  let stats=[],mvps=[],mine=[],voteStates=[],predictions=[],mvpErrors={};
   if(ids.length){
-    const [s,w,g]=await Promise.all([
+    const [s,w,g,v,p]=await Promise.all([
       sb.from('team_match_stats').select('*').in('round_id',ids),
-      sb.from('round_mvp_winners').select('round_id,team_players(display_name)').in('round_id',ids),
-      user?sb.from('round_gamification').select('*').in('round_id',ids).eq('user_id',user.id):{data:[]}
+      sb.from('round_mvp_winners').select('round_id,player_id,team_players(display_name)').in('round_id',ids),
+      user?sb.from('round_gamification').select('*').in('round_id',ids).eq('user_id',user.id):{data:[]},
+      sb.from('round_mvp_vote_state').select('round_id,is_open,closed_at').in('round_id',ids),
+      user?sb.from('round_mvp_predictions').select('round_id,predicted_player_id').in('round_id',ids).eq('user_id',user.id):{data:[]}
     ]);
     stats=s.data||[];mvps=w.data||[];mine=g.data||[];
+    voteStates=v.data||[];predictions=p.data||[];
+    mvpErrors={state:!!v.error,winners:!!w.error,prediction:!!p.error};
   }
-  if(team!==currentTeamId)return; // se cambió de equipo mientras cargaba
+  if(team!==currentTeamId||seq!==pastRequestSeq)return; // cambio de equipo o datos más recientes
 
   $('results-title').textContent=`🏁 RESULTADOS (${done.length})`;
   $('results-list').innerHTML=done.map(r=>{
@@ -2213,22 +2248,26 @@ async function loadPast(){
   }).join('')||'<div class="notice">Todavía no hay partidos terminados.</div>';
 
   const mvpOf=id=>mvps.filter(x=>x.round_id===id).map(x=>x.team_players?.display_name).filter(Boolean).join(', ');
-  const lastMvp=done.map(r=>mvpOf(r.id)).find(Boolean);
+  const lastMvp=done.filter(r=>!voteStates.some(v=>v.round_id===r.id&&v.is_open)).map(r=>mvpOf(r.id)).find(Boolean);
   $('home-mvp').textContent=lastMvp||'—';
 
   const last=done.find(r=>mine.some(x=>x.round_id===r.id));
   const box=$('last-round');
   box.classList.toggle('hidden',!last);
-  if(!last)return;
+  if(!last){pastPendingTeam=null;return}
   const g=mine.find(x=>x.round_id===last.id);
+  const mvp=mvpSummary(voteStates.find(x=>x.round_id===last.id),predictions.find(x=>x.round_id===last.id),
+    mvps.filter(x=>x.round_id===last.id),g,mvpErrors);
+  pastPendingTeam=mvp.pending?team:null;
   const row=(label,hit,pts)=>`<div class="line"><span>${label}</span><b>${hit?`✅ +${Number(pts)} pts`:'❌ 0 pts'}</b></div>`;
   box.innerHTML=`<h2>📌 TU ÚLTIMA JORNADA · ${esc(last.name)}</h2>`
     +row('Apuesta',g.bet_won,g.bet_points)
     +row('Resultado exacto',g.exact_hit,g.exact_points)
     +(Number(g.mission_points)>0?row('Misión (jornada antigua)',g.mission_completed,g.mission_points):'')
-    +row('Predicción de MVP',g.mvp_prediction_hit,g.mvp_prediction_points)
-    +`<div class="line"><span>MVP del partido</span><b>${esc(mvpOf(last.id)||'Sin MVP')}</b></div>`
-    +`<div class="line total"><span>Total de la jornada</span><b>+${Number(g.total_round_points)} pts</b></div>`;
+    +`<div class="line"><span>Predicción de MVP</span><b>${esc(mvp.prediction)}</b></div>`
+    +`<div class="line"><span>MVP del partido</span><b>${esc(mvp.winner)}</b></div>`
+    +`<div class="line total"><span>${mvp.provisional?'Total provisional':'Total de la jornada'}</span><b>+${Number(g.total_round_points)} pts</b></div>`;
+  }finally{if(seq===pastRequestSeq)pastLoadingTeam=null}
 }
 
 async function loadCurrentRound(){
@@ -2479,6 +2518,7 @@ function selectionsAreExclusive(scope,a,b){
 }
 
 function toggleSelection(scope,id,btn){
+  if(betSubmission?.team===currentTeamId&&betSubmission?.round===currentRoundId)return;
   const currentIndex=slipSelections.findIndex(x=>x.scope===scope&&x.market_id===id);
 
   if(currentIndex>=0){
@@ -2592,14 +2632,24 @@ function effectiveSlipOdd(s,m){
 
   return Math.max(1.00,Number(cuota.toFixed(2)));
 }
+let betSubmission=null;
 function renderSlip(){
+  // Un único estado para el boleto y los botones de cuotas.
+  const selected=new Set(slipSelections.map(s=>s.scope+':'+s.market_id));
+  document.querySelectorAll('.market[data-scope][data-id]').forEach(b=>{
+    const active=selected.has(b.dataset.scope+':'+b.dataset.id);
+    b.classList.toggle('selected',active);
+    b.setAttribute('aria-pressed',String(active));
+  });
+  const submit=$('place-bet-btn');
+  if(submit)submit.disabled=!!(betSubmission?.team===currentTeamId&&betSubmission?.round===currentRoundId)||!slipSelections.length;
   let total=1;
   $('slip-count').textContent=`${slipSelections.length}/8`;
   $('slip-list').innerHTML=slipSelections.map(s=>{
     const m=marketFor(s);if(!m)return'';
     const eff=effectiveSlipOdd(s,m);
     total*=eff;
-    const name=s.scope==='player'?esc(m.team_players?.display_name||'Jugador'):'Equipo';
+    const name=esc(adminOddsLabel(s.scope,m));
     const changed=Math.abs(eff-Number(m.odds))>0.001;
     return `<div class="history"><span>${name}${changed?' · correlacionada':''}</span><b>@${eff.toFixed(2)}</b></div>`;
   }).join('');
@@ -2625,7 +2675,27 @@ function goToSlip(){
   setTimeout(()=>$('slip-card').scrollIntoView({behavior:'smooth',block:'center'}),350);
 }
 
-async function placeCurrentBet(){if(!slipSelections.length)return alert('Selecciona al menos un mercado.');if(slipSelections.some(s=>!marketFor(s)||(s.scope==='player'&&!canPredictPlayer(marketFor(s).player_id))))return alert('Hay selecciones que ya no están disponibles.');const {error}=await sb.rpc('place_bet',{p_round_id:currentRoundId,p_selections:slipSelections});if(error)return alert(error.message);celebrate('🎟️ ¡APUESTA DENTRO!',90);slipSelections=[];renderSlip();await Promise.all([loadHome(),loadHistory()]);$('history-list').scrollIntoView({behavior:calm()?'auto':'smooth',block:'center'})}
+async function placeCurrentBet(){
+  const team=currentTeamId,round=currentRoundId;
+  if(!team||!round)return alert('No hay jornada activa.');
+  if(betSubmission?.team===team&&betSubmission?.round===round)return;
+  if(!slipSelections.length)return alert('Selecciona al menos un mercado.');
+  if(slipSelections.some(s=>!marketFor(s)||(s.scope==='player'&&!canPredictPlayer(marketFor(s).player_id))))return alert('Hay selecciones que ya no están disponibles.');
+  const token={team,round};betSubmission=token;
+  const selections=slipSelections.map(s=>({...s}));renderSlip();
+  try{
+    const {error}=await sb.rpc('place_bet',{p_round_id:round,p_selections:selections});
+    if(team!==currentTeamId||round!==currentRoundId)return;
+    if(error)return alert(error.message);
+    // Solo limpiar si Supabase confirma que el boleto se ha guardado.
+    slipSelections=[];renderSlip();
+    celebrate('🎟️ ¡APUESTA DENTRO!',90);
+    await Promise.all([loadHome(),loadHistory()]);
+    if(team===currentTeamId&&round===currentRoundId)$('history-list').scrollIntoView({behavior:calm()?'auto':'smooth',block:'center'});
+  }catch(e){if(team===currentTeamId&&round===currentRoundId)alert('No se pudo completar la petición. Revisa tu historial antes de intentarlo de nuevo.')}
+  finally{if(betSubmission===token){betSubmission=null;if(team===currentTeamId)renderSlip()}}
+}
+
 async function saveExact(){const marcador=`${currentTeamName} ${Number($('exact-gf').value||0)} - ${Number($('exact-ga').value||0)} ${currentOpponentName}`;const {error}=await sb.rpc('save_exact_score_prediction',{p_round_id:currentRoundId,p_goals_for:Number($('exact-gf').value||0),p_goals_against:Number($('exact-ga').value||0)});if(error)return alert(error.message);celebrate('🎯 Guardado: '+marcador,35);loadHistory()}
 async function saveMvpPrediction(){
   const player=$('mvp-prediction').value;
@@ -3203,7 +3273,7 @@ async function openMvpVote(){
     const v=await sb.rpc('set_mvp_voters',{p_round_id:currentRoundId,p_user_ids:votantes});if(v.error)return alert(v.error.message);
   }
   const {error}=await sb.rpc('open_mvp_vote',{p_round_id:currentRoundId});if(error)return alert(error.message);
-  await loadRoundPeople();alert('Votación abierta.');
+  await Promise.all([loadRoundPeople(),loadPast()]);alert('Votación abierta.');
 }
 async function voteMvp(){const {error}=await sb.rpc('vote_match_mvp',{p_round_id:currentRoundId,p_player_id:$('mvp-vote-select').value});if(error)return alert(error.message);alert('Voto guardado.')}
 async function closeMvpVote(){
@@ -3218,9 +3288,9 @@ async function loadMvpWinners(){const {data}=await sb.from('round_mvp_winners').
 
 document.addEventListener('input',e=>{if(e.target.id==='gf'||e.target.classList.contains('st-g'))adminGoalCheck()});
 // Actualizar con la app abierta y al volver desde WhatsApp/otra pestaña.
-setInterval(()=>refreshCreditView().catch(e=>console.warn('Actualización de créditos:',e)),30000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshCreditView().catch(console.warn)});
-window.addEventListener('focus',()=>refreshCreditView().catch(console.warn));
+setInterval(()=>{refreshCreditView().catch(e=>console.warn('Actualización de créditos:',e));refreshPastOnHome()},30000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){refreshCreditView().catch(console.warn);refreshPastOnHome(true)}});
+window.addEventListener('focus',()=>{refreshCreditView().catch(console.warn);refreshPastOnHome(true)});
 boot();
 </script>
 <script>
